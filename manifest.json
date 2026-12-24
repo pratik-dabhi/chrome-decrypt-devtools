@@ -1,7 +1,19 @@
 {
   "name": "Decrypt DevTools",
-  "description": "DevTools panel that lists XHR/Fetch requests and lets you decrypt headers, payload and response.",
-  "version": "2.0.0",
+  "description": "Track fetch/XHR requests in a side panel or DevTools tab, and decrypt headers, params, payloads and responses.",
+  "version": "3.0.0",
   "manifest_version": 3,
-  "devtools_page": "devtools.html"
+  "minimum_chrome_version": "123",
+  "icons": {
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
+  "action": { "default_title": "Open Decrypt DevTools" },
+  "background": { "service_worker": "background.js" },
+  "side_panel": { "default_path": "panel.html" },
+  "devtools_page": "devtools.html",
+  "permissions": ["scripting", "sidePanel", "storage", "tabs"],
+  "optional_host_permissions": ["http://*/*", "https://*/*"]
 }

@@ -1,499 +1,127 @@
 <!doctype html>
-<html>
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <title>Decrypt Network Inspector</title>
-    <style>
-      * {
-        box-sizing: border-box;
-      }
-
-      body {
-        font-family:
-          system-ui,
-          -apple-system,
-          BlinkMacSystemFont,
-          "Segoe UI",
-          sans-serif;
-        margin: 0;
-        padding: 0;
-        background: #020617;
-        color: #e5e7eb;
-        font-size: 12px;
-        overflow: hidden;
-        height: 100vh;
-      }
-
-      .toolbar {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        padding: 6px 10px;
-        border-bottom: 1px solid #1f2937;
-        background: #030712;
-        position: sticky;
-        top: 0;
-        z-index: 10;
-      }
-
-      .toolbar-title {
-        font-size: 13px;
-        font-weight: 500;
-      }
-
-      .toolbar-right {
-        display: flex;
-        gap: 6px;
-      }
-
-      button {
-        border-radius: 4px;
-        border: 1px solid #374151;
-        background: #020617;
-        color: #e5e7eb;
-        padding: 3px 8px;
-        font-size: 11px;
-        cursor: pointer;
-      }
-
-      button:hover {
-        background: #111827;
-      }
-
-      .layout {
-        display: grid;
-        grid-template-columns: 260px 1fr;
-        height: calc(100vh - 40px);
-        overflow: hidden;
-      }
-
-      .sidebar {
-        border-right: 1px solid #1f2937;
-        background: #020617;
-        display: flex;
-        flex-direction: column;
-        height: 100%;
-        overflow: hidden;
-      }
-
-      .sidebar-header {
-        padding: 6px 8px;
-        border-bottom: 1px solid #111827;
-        font-size: 11px;
-        color: #9ca3af;
-        display: flex;
-        justify-content: space-between;
-        flex-shrink: 0;
-      }
-
-      .request-list {
-        flex: 1;
-        overflow-y: auto;
-        overflow-x: hidden;
-        scrollbar-width: thin;
-        scrollbar-color: #374151 #020617;
-      }
-
-      .request-list::-webkit-scrollbar {
-        width: 8px;
-      }
-
-      .request-list::-webkit-scrollbar-track {
-        background: #020617;
-      }
-
-      .request-list::-webkit-scrollbar-thumb {
-        background: #374151;
-        border-radius: 4px;
-      }
-
-      .request-list::-webkit-scrollbar-thumb:hover {
-        background: #4b5563;
-      }
-
-      .request-item {
-        padding: 4px 8px;
-        border-bottom: 1px solid #030712;
-        cursor: pointer;
-        display: flex;
-        flex-direction: column;
-        gap: 2px;
-      }
-
-      .request-item:hover {
-        background: #111827;
-      }
-
-      .request-item.active {
-        background: #1d283a;
-      }
-
-      .req-top-line {
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        gap: 4px;
-      }
-
-      .req-method {
-        font-weight: 600;
-        font-size: 11px;
-      }
-
-      .req-status {
-        font-size: 11px;
-      }
-
-      .req-status.ok {
-        color: #22c55e;
-      }
-
-      .req-status.err {
-        color: #f97373;
-      }
-
-      .req-url {
-        font-size: 10px;
-        color: #9ca3af;
-        word-break: break-all;
-      }
-
-      .main {
-        display: flex;
-        flex-direction: column;
-        height: 100%;
-        overflow: hidden;
-        min-width: 0;
-        min-height: 0;
-      }
-
-      .request-summary {
-        padding: 6px 10px;
-        border-bottom: 1px solid #111827;
-        font-size: 11px;
-        color: #9ca3af;
-        flex-shrink: 0;
-      }
-
-      .tabs {
-        display: flex;
-        border-bottom: 1px solid #111827;
-        flex-shrink: 0;
-        overflow-x: auto;
-        overflow-y: hidden;
-        scrollbar-width: thin;
-        scrollbar-color: #374151 #020617;
-      }
-
-      .tabs::-webkit-scrollbar {
-        height: 6px;
-      }
-
-      .tabs::-webkit-scrollbar-track {
-        background: #020617;
-      }
-
-      .tabs::-webkit-scrollbar-thumb {
-        background: #374151;
-        border-radius: 999px;
-      }
-
-      .tab-button {
-        padding: 5px 10px;
-        font-size: 11px;
-        border: none;
-        border-right: 1px solid #111827;
-        background: #020617;
-        color: #9ca3af;
-        cursor: pointer;
-        flex: 0 0 auto;
-        min-width: 84px;
-      }
-
-      .tab-button.active {
-        background: #111827;
-        color: #e5e7eb;
-      }
-
-      .tab-content {
-        flex: 1;
-        overflow: hidden;
-        position: relative;
-        min-height: 0;
-      }
-
-      .tab-pane {
-        display: none;
-        height: 100%;
-        overflow: hidden;
-        padding: 8px 10px;
-        flex-direction: column;
-        min-height: 0;
-      }
-
-      .tab-pane.active {
-        display: flex;
-      }
-
-      .sub-toolbar {
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        margin-bottom: 6px;
-        font-size: 11px;
-        color: #9ca3af;
-        flex-shrink: 0;
-        gap: 8px;
-        flex-wrap: wrap;
-      }
-
-      .sub-toolbar-left {
-        display: flex;
-        gap: 10px;
-        align-items: center;
-      }
-
-      .badge {
-        border-radius: 999px;
-        padding: 1px 6px;
-        background: #020617;
-        border: 1px solid #1f2937;
-        font-size: 10px;
-        color: #9ca3af;
-      }
-
-      .sub-toolbar-actions {
-        display: flex;
-        gap: 6px;
-        align-items: center;
-        flex-wrap: wrap;
-      }
-
-      .content-split {
-        border-radius: 4px;
-        border: 1px solid #1f2937;
-        display: flex;
-        flex-direction: column;
-        gap: 8px;
-        flex: 1;
-        overflow: hidden;
-        min-height: 0;
-        scrollbar-width: thin;
-        scrollbar-color: #374151 #020617;
-      }
-
-      .content-split::-webkit-scrollbar {
-        width: 8px;
-      }
-
-      .content-split::-webkit-scrollbar-track {
-        background: #020617;
-      }
-
-      .content-split::-webkit-scrollbar-thumb {
-        background: #374151;
-        border-radius: 4px;
-      }
-
-      .content-split::-webkit-scrollbar-thumb:hover {
-        background: #4b5563;
-      }
-
-      pre {
-        margin: 0;
-        white-space: pre-wrap;
-        word-break: break-word;
-        background: #020617;
-        padding: 6px 8px;
-        font-size: 11px;
-        flex: 1;
-        min-height: 0;
-        overflow: auto;
-        font-family:
-          ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
-          "Liberation Mono", "Courier New", monospace;
-        max-height: none;
-      }
-
-      .json-tree {
-        padding: 4px 6px;
-        background: #020617;
-        flex: 1;
-        min-height: 0;
-        font-family:
-          ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
-          "Liberation Mono", "Courier New", monospace;
-        overflow: auto;
-        white-space: normal;
-        word-break: break-word;
-        max-height: none;
-        display: none;
-      }
-
-      .json-primitive {
-        margin-left: 10px;
-      }
-
-      .json-key {
-        color: #93c5fd;
-      }
-
-      .json-string {
-        color: #a7f3d0;
-      }
-
-      .json-number {
-        color: #facc15;
-      }
-
-      .json-boolean {
-        color: #f97316;
-      }
-
-      .json-null {
-        color: #9ca3af;
-      }
-
-      .json-root > details {
-        margin-left: 0;
-      }
-
-      .json-root summary {
-        font-weight: 500;
-      }
-
-      .json-tree details {
-        margin-left: 10px;
-      }
-
-      .empty-message {
-        font-size: 11px;
-        color: #6b7280;
-      }
-    </style>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Decrypt DevTools</title>
+    <link rel="stylesheet" href="panel.css" />
   </head>
   <body>
-    <div class="toolbar">
-      <div>
-        <div class="toolbar-title">Decrypt Network Inspector</div>
-      </div>
-      <div class="toolbar-right">
-        <select
-          id="env-selector"
-          style="
-            background: #020617;
-            color: #e5e7eb;
-            border: 1px solid #374151;
-            border-radius: 4px;
-            padding: 3px 4px;
-            font-size: 11px;
-            margin-right: 6px;
-          "
-        >
+    <header class="topbar">
+      <nav class="views" aria-label="Views">
+        <button data-view="requests" aria-current="page">Requests</button>
+        <button data-view="decrypt">Decrypt text</button>
+        <button data-view="settings">Settings</button>
+      </nav>
+      <label class="env">
+        <span class="env-label">Key</span>
+        <select id="env">
+          <option value="auto">Auto</option>
           <option value="dev">Dev</option>
           <option value="qa">QA</option>
           <option value="prod">Prod</option>
         </select>
-        <button id="clear-btn">Clear</button>
-      </div>
-    </div>
+      </label>
+    </header>
 
-    <div class="layout">
-      <div class="sidebar">
-        <div class="sidebar-header">
-          <span>Requests (XHR / Fetch)</span>
-          <span id="req-count">0</span>
+    <main id="view-requests" class="view requests">
+      <section class="list-pane" aria-label="Requests">
+        <div id="site-bar" class="site-bar" hidden>
+          <span class="dot" aria-hidden="true"></span>
+          <span id="site-text" class="site-text"></span>
+          <button id="site-btn"></button>
         </div>
-        <div class="request-list" id="request-list"></div>
-      </div>
-
-      <div class="main" id="main" style="display: none">
-        <div class="request-summary" id="request-summary">
-          No request selected.
-        </div>
-
-        <div class="tabs">
-          <button class="tab-button active" data-tab="headers">Headers</button>
-          <button class="tab-button" data-tab="params">Params</button>
-          <button class="tab-button" data-tab="payload">Payload</button>
-          <button class="tab-button" data-tab="response">Response</button>
-        </div>
-
-        <div class="tab-content">
-          <div class="tab-pane active" id="tab-headers">
-            <div class="sub-toolbar">
-              <div class="sub-toolbar-left">
-                <span>Headers</span>
-                <span class="badge" id="headers-mode">raw</span>
-              </div>
-              <div class="sub-toolbar-actions">
-                <button id="headers-decrypt-btn">Decrypt</button>
-                <button id="headers-copy-btn">Copy</button>
-              </div>
-            </div>
-            <div class="content-split">
-              <pre id="headers-raw"></pre>
-              <div class="json-tree json-root" id="headers-tree"></div>
-            </div>
-          </div>
-
-          <div class="tab-pane" id="tab-params">
-            <div class="sub-toolbar">
-              <div class="sub-toolbar-left">
-                <span>Params</span>
-                <span class="badge" id="params-mode">raw</span>
-              </div>
-              <div class="sub-toolbar-actions">
-                <button id="params-decrypt-btn">Decrypt</button>
-                <button id="params-copy-btn">Copy</button>
-              </div>
-            </div>
-            <div class="content-split">
-              <pre id="params-raw"></pre>
-              <div class="json-tree json-root" id="params-tree"></div>
-            </div>
-          </div>
-
-          <div class="tab-pane" id="tab-payload">
-            <div class="sub-toolbar">
-              <div class="sub-toolbar-left">
-                <span>Payload</span>
-                <span class="badge" id="payload-mode">raw</span>
-              </div>
-              <div class="sub-toolbar-actions">
-                <button id="payload-decrypt-btn">Decrypt</button>
-                <button id="payload-copy-btn">Copy</button>
-              </div>
-            </div>
-            <div class="content-split">
-              <pre id="payload-raw"></pre>
-              <div class="json-tree json-root" id="payload-tree"></div>
-            </div>
-          </div>
-
-          <div class="tab-pane" id="tab-response">
-            <div class="sub-toolbar">
-              <div class="sub-toolbar-left">
-                <span>Response</span>
-                <span class="badge" id="response-mode">raw</span>
-              </div>
-              <div class="sub-toolbar-actions">
-                <button id="response-decrypt-btn">Decrypt</button>
-                <button id="response-copy-btn">Copy</button>
-              </div>
-            </div>
-            <div class="content-split">
-              <pre id="response-raw"></pre>
-              <div class="json-tree json-root" id="response-tree"></div>
-            </div>
+        <p id="site-error" class="notice error" role="alert" hidden></p>
+        <div class="list-tools">
+          <input id="search" type="search" placeholder="Filter by URL, method or status" aria-label="Filter requests" />
+          <div class="list-actions">
+            <label class="check"><input id="encrypted-only" type="checkbox" /> Encrypted only</label>
+            <span id="count" class="count" role="status"></span>
+            <button id="pause" aria-pressed="false">Pause</button>
+            <button id="clear">Clear</button>
           </div>
         </div>
-      </div>
-    </div>
+        <div id="list" class="list"></div>
+        <div id="list-empty" class="empty"></div>
+      </section>
+
+      <section class="detail-pane" aria-label="Request details">
+        <div id="detail-empty" class="empty">Select a request to see its details.</div>
+        <div id="detail" class="detail" hidden>
+          <div class="detail-head">
+            <button id="back" class="back">Back</button>
+            <div class="detail-title">
+              <span id="detail-method" class="method"></span>
+              <span id="detail-status" class="status"></span>
+              <span id="detail-time" class="muted"></span>
+            </div>
+            <div id="detail-url" class="detail-url"></div>
+          </div>
+          <div class="tabs" role="tablist" aria-label="Request parts">
+            <button role="tab" id="tab-headers" data-tab="headers" aria-controls="pane">Headers</button>
+            <button role="tab" id="tab-params" data-tab="params" aria-controls="pane">Params</button>
+            <button role="tab" id="tab-payload" data-tab="payload" aria-controls="pane">Payload</button>
+            <button role="tab" id="tab-response" data-tab="response" aria-controls="pane">Response</button>
+          </div>
+          <div class="pane-tools">
+            <label class="check"><input id="auto-decrypt" type="checkbox" role="switch" class="switch" /> Decrypt</label>
+            <span id="pane-status" class="pane-status" role="status"></span>
+            <button id="copy">Copy</button>
+          </div>
+          <div id="pane-notice" class="notice" hidden></div>
+          <div id="pane" class="output" role="tabpanel" tabindex="0"></div>
+        </div>
+      </section>
+    </main>
+
+    <main id="view-decrypt" class="view form-view" hidden>
+      <form id="decrypt-form" class="decrypt-form">
+        <div class="field">
+          <label for="cipher">Encrypted text</label>
+          <textarea id="cipher" rows="7" spellcheck="false" autocomplete="off"
+            placeholder="Paste encrypted text, or JSON that contains it"></textarea>
+        </div>
+        <div class="field">
+          <label for="custom-key">Use a different key (optional, not saved)</label>
+          <input id="custom-key" type="password" autocomplete="off" spellcheck="false" />
+        </div>
+        <div class="actions">
+          <button class="primary" title="Ctrl+Enter">Decrypt</button>
+          <button type="button" id="decrypt-clear">Clear</button>
+          <span id="decrypt-status" class="pane-status" role="status"></span>
+          <button type="button" id="decrypt-copy" hidden>Copy</button>
+        </div>
+      </form>
+      <div id="decrypt-error" class="notice error" role="alert" hidden></div>
+      <div id="decrypt-output" class="output" tabindex="0" role="region" aria-label="Decrypted result" hidden></div>
+    </main>
+
+    <main id="view-settings" class="view form-view settings" hidden>
+      <form id="keys-form">
+        <h2>Encryption keys</h2>
+        <p class="muted">Saved in this Chrome profile only. They are never sent anywhere.</p>
+        <div class="field"><label for="key-dev">Dev</label><input id="key-dev" type="password" autocomplete="off" spellcheck="false" /></div>
+        <div class="field"><label for="key-qa">QA</label><input id="key-qa" type="password" autocomplete="off" spellcheck="false" /></div>
+        <div class="field"><label for="key-prod">Prod</label><input id="key-prod" type="password" autocomplete="off" spellcheck="false" /></div>
+        <label class="check"><input id="show-keys" type="checkbox" /> Show keys</label>
+        <div class="actions">
+          <button class="primary">Save keys</button>
+          <button type="button" id="import-btn">Import from file</button>
+          <input id="import-file" type="file" accept=".json,application/json" hidden />
+          <span id="keys-status" class="pane-status" role="status"></span>
+        </div>
+      </form>
+      <section>
+        <h2>Tracked sites</h2>
+        <p class="muted">Requests on these sites are recorded while DevTools is closed. They are kept in memory until Chrome closes.</p>
+        <ul id="sites" class="sites"></ul>
+      </section>
+    </main>
 
     <script src="crypto-js.js"></script>
-    <script src="helper.js"></script>
     <script src="decrypt.js"></script>
+    <script src="helper.js"></script>
+    <script src="sources.js"></script>
     <script src="panel.js"></script>
   </body>
 </html>

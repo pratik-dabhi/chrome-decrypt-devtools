@@ -1,279 +1,171 @@
-function isFetchOrXhr(req) {
-  try {
-    const url = req.request?.url;
+// Shared helpers: reading requests, and drawing values as text or a tree.
+(function (root) {
+  const D = root.Decryptor || (typeof require === "function" ? require("./decrypt.js") : null);
+  // Rows opened up front in a tree. Later branches start closed so big responses stay fast.
+  const OPEN_NODE_BUDGET = 1500;
 
-    if (!url || !url.startsWith("http")) return false;
-
-    return url.includes("/v1/");
-  } catch (e) {
-    console.warn("XHR/FETCH detect failed:", e);
-    return false;
+  // Adds a name/value pair, turning repeated names into an array.
+  function addPair(target, name, value) {
+    if (Object.hasOwn(target, name)) {
+      target[name] = [].concat(target[name], value);
+    } else {
+      Object.defineProperty(target, name, { value, enumerable: true, configurable: true, writable: true });
+    }
   }
-}
 
-function prettyJson(val) {
-  if (val == null) return "";
-  if (typeof val === "string") {
-    const parsed = safeParseJson(val);
-    if (parsed !== val) return prettyJson(parsed);
-    return val;
+  function headersToObject(headers) {
+    const result = {};
+    for (const header of headers || []) {
+      if (header?.name) addPair(result, header.name, header.value ?? "");
+    }
+    return result;
   }
-  try {
-    return JSON.stringify(val, null, 2);
-  } catch {
-    return String(val);
+
+  function decodePart(text, plusIsSpace) {
+    const source = plusIsSpace ? text.replace(/\+/g, " ") : text;
+    try {
+      return decodeURIComponent(source);
+    } catch {
+      return source;
+    }
   }
-}
 
-function appendKey(target, key) {
-  if (key === undefined || key === null) return;
+  // Reads "a=1&b=2". Keeps "+" when the value is encrypted text, where it is real data.
+  function parsePairs(text) {
+    const result = {};
+    for (const part of String(text || "").split("&")) {
+      if (!part) continue;
+      const split = part.indexOf("=");
+      const name = decodePart(split < 0 ? part : part.slice(0, split), true);
+      const rawValue = split < 0 ? "" : part.slice(split + 1);
+      const literal = decodePart(rawValue, false);
+      addPair(result, name, D.looksEncrypted(literal) ? literal : decodePart(rawValue, true));
+    }
+    return result;
+  }
 
-  const keyEl = document.createElement("span");
-  keyEl.className = "json-key";
-  keyEl.textContent = String(key);
-  target.appendChild(keyEl);
-  target.appendChild(document.createTextNode(": "));
-}
+  function parseQuery(url) {
+    const query = String(url || "").split("#")[0];
+    const start = query.indexOf("?");
+    return start < 0 ? {} : parsePairs(query.slice(start + 1));
+  }
 
-function normalizeJsonValue(value) {
-  if (typeof value !== "string") return value;
+  function parseBody(text, mimeType) {
+    if (text == null || text === "") return "";
+    const json = D.parseContainer(text);
+    if (json !== undefined) return json;
+    if (/x-www-form-urlencoded/i.test(mimeType || "")) {
+      // Some clients label a bare encrypted string as a form.
+      return D.looksEncrypted(text) ? text : parsePairs(text);
+    }
+    return text;
+  }
 
-  const trimmed = value.trim();
-  if (!trimmed) return value;
+  // The four sections shown for a request.
+  function getSections(entry) {
+    return {
+      headers: {
+        request: headersToObject(entry.requestHeaders),
+        response: headersToObject(entry.responseHeaders),
+      },
+      params: parseQuery(entry.url),
+      payload: parseBody(entry.requestBody, entry.requestMime),
+      response: parseBody(entry.responseBody, entry.responseMime),
+    };
+  }
 
-  const parsed = safeParseJson(trimmed);
-  return parsed;
-}
+  function hasContent(value) {
+    if (value === null || value === undefined) return false;
+    if (typeof value === "string") return value.trim().length > 0;
+    if (D.isRawNumber(value)) return true;
+    if (typeof value === "object") return Object.keys(value).length > 0;
+    return true;
+  }
 
-function buildJsonNode(value, key) {
-  value = normalizeJsonValue(value);
-  const type = Object.prototype.toString.call(value).slice(8, -1).toLowerCase();
+  function toText(value) {
+    if (value === null || value === undefined) return "";
+    return typeof value === "string" ? value : JSON.stringify(value, null, 2);
+  }
 
-  if (type === "object" || type === "array") {
-    const details = document.createElement("details");
-    details.open = true;
+  function element(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
 
-    const summary = document.createElement("summary");
-    appendKey(summary, key);
-    summary.appendChild(
-      document.createTextNode(
-        type === "array"
-          ? "Array[" + value.length + "]"
-          : "Object{" + Object.keys(value).length + "}",
-      ),
-    );
-    details.appendChild(summary);
+  function describePrimitive(value) {
+    if (D.isRawNumber(value)) return ["json-number", value.rawJSON];
+    if (value === null) return ["json-null", "null"];
+    if (typeof value === "string") return ["json-string", JSON.stringify(value)];
+    if (typeof value === "number") return ["json-number", String(value)];
+    if (typeof value === "boolean") return ["json-boolean", String(value)];
+    return ["", String(value)];
+  }
 
-    const entries = type === "array" ? value.entries() : Object.entries(value);
-    for (const [k, v] of entries) {
-      const child = buildJsonNode(v, k);
-      details.appendChild(child);
+  function buildJsonNode(value, key, context, path) {
+    const label = [];
+    if (key !== undefined) {
+      label.push(element("span", typeof key === "number" ? "json-index" : "json-key", String(key)), ": ");
+    }
+    const mark = context.marks?.get(JSON.stringify(path));
+    const badge = mark ? [" ", element("span", "json-mark", "decrypted")] : [];
+
+    const isContainer = value !== null && typeof value === "object" && !D.isRawNumber(value);
+    if (!isContainer) {
+      const line = element("div", "json-primitive");
+      const [className, text] = describePrimitive(value);
+      line.append(...label, element("span", className, text), ...badge);
+      return line;
+    }
+
+    const entries = Array.isArray(value) ? [...value.entries()] : Object.entries(value);
+    const size = Array.isArray(value)
+      ? `[ ${entries.length} ${entries.length === 1 ? "item" : "items"} ]`
+      : `{ ${entries.length} ${entries.length === 1 ? "field" : "fields"} }`;
+    const details = element("details");
+    const summary = element("summary");
+    summary.append(...label, element("span", "json-size", size), ...badge);
+    details.append(summary);
+
+    let filled = false;
+    const fill = () => {
+      if (filled) return;
+      filled = true;
+      for (const [k, item] of entries) details.append(buildJsonNode(item, k, context, [...path, k]));
+    };
+    if (context.budget >= entries.length) {
+      context.budget -= entries.length;
+      fill();
+      details.open = true;
+    } else {
+      details.addEventListener("toggle", fill, { once: true });
     }
     return details;
   }
 
-  const line = document.createElement("div");
-  line.className = "json-primitive";
-
-  appendKey(line, key);
-  const valueEl = document.createElement("span");
-
-  if (value === null) {
-    valueEl.className = "json-null";
-    valueEl.textContent = "null";
-  } else if (typeof value === "string") {
-    valueEl.className = "json-string";
-    valueEl.textContent = '"' + value + '"';
-  } else if (typeof value === "number") {
-    valueEl.className = "json-number";
-    valueEl.textContent = String(value);
-  } else if (typeof value === "boolean") {
-    valueEl.className = "json-boolean";
-    valueEl.textContent = String(value);
-  } else {
-    valueEl.textContent = String(value);
+  function renderJsonTree(container, value, marks) {
+    container.replaceChildren(buildJsonNode(value, undefined, { marks, budget: OPEN_NODE_BUDGET }, []));
   }
 
-  line.appendChild(valueEl);
-  return line;
-}
-
-function renderJsonTree(container, value) {
-  container.innerHTML = "";
-  if (value === undefined || value === null || value === "") {
-    const msg = document.createElement("div");
-    msg.className = "empty-message";
-    msg.textContent = "No JSON content.";
-    container.appendChild(msg);
-    return;
-  }
-
-  value = normalizeJsonValue(value);
-  const type = Object.prototype.toString.call(value).slice(8, -1).toLowerCase();
-  const root =
-    type === "object" || type === "array"
-      ? buildJsonNode(value, null)
-      : buildJsonNode(value);
-  container.appendChild(root);
-}
-
-function headersToObject(headers) {
-  const result = {};
-
-  for (const header of headers || []) {
-    if (!header || !header.name) continue;
-
-    const name = header.name;
-    const value = header.value ?? "";
-
-    if (Object.prototype.hasOwnProperty.call(result, name)) {
-      if (Array.isArray(result[name])) {
-        result[name].push(value);
-      } else {
-        result[name] = [result[name], value];
-      }
-    } else {
-      result[name] = value;
-    }
-  }
-
-  return result;
-}
-
-function buildHeadersView(req) {
-  return {
-    request: headersToObject(req?.requestHeaders || []),
-    response: headersToObject(req?.responseHeaders || []),
-  };
-}
-
-function decryptAuthorizationHeaders(headersView) {
-  const nextHeaders = {
-    request: { ...(headersView?.request || {}) },
-    response: { ...(headersView?.response || {}) },
-  };
-
-  for (const section of ["request", "response"]) {
-    const entries = Object.entries(nextHeaders[section]);
-
-    for (const [name, value] of entries) {
-      if (name.toLowerCase() !== "authorization") continue;
-
-      nextHeaders[section][name] = decryptAuthorizationValue(value);
-    }
-  }
-
-  return nextHeaders;
-}
-
-function decryptAuthorizationValue(value) {
-  if (Array.isArray(value)) {
-    return value.map((item) => decryptAuthorizationValue(item));
-  }
-
-  if (typeof value !== "string" || !value.trim()) {
-    return value;
-  }
-
-  try {
-    return window.decryptPayload(value.trim());
-  } catch (e) {
-    console.warn("Decrypt authorization failed:", e);
-    return value;
-  }
-}
-
-function serializeForClipboard(value) {
-  if (value === undefined || value === null) return "";
-
-  if (typeof value === "string") {
-    const parsed = safeParseJson(value);
-    if (parsed !== value) {
-      return prettyJson(parsed);
-    }
-    return value;
-  }
-
-  return prettyJson(value);
-}
-
-async function copyText(text) {
-  const nextText = text ?? "";
-
-  if (navigator.clipboard?.writeText) {
-    await navigator.clipboard.writeText(nextText);
-    return;
-  }
-
-  const textArea = document.createElement("textarea");
-  textArea.value = nextText;
-  textArea.setAttribute("readonly", "true");
-  textArea.style.position = "fixed";
-  textArea.style.opacity = "0";
-  document.body.appendChild(textArea);
-  textArea.select();
-  document.execCommand("copy");
-  document.body.removeChild(textArea);
-}
-
-function getFirstQueryParam(url) {
-  try {
-    const u = new URL(url);
-    const keys = [...u.searchParams.keys()];
-
-    if (keys.length === 0) return null;
-
-    const firstKey = keys[0];
-    const firstValue = u.searchParams.get(firstKey);
-
-    return { key: firstKey, value: firstValue };
-  } catch (e) {
-    console.warn("Query param parse failed:", e);
-    return null;
-  }
-}
-
-function safeParseJson(str) {
-  if (!str || typeof str !== "string") return str;
-
-  str = str.trim();
-
-  if (
-    (str.startsWith('"') && str.endsWith('"')) ||
-    (str.startsWith("'") && str.endsWith("'"))
-  ) {
-    str = str.slice(1, -1);
-  }
-
-  try {
-    return JSON.parse(str);
-  } catch {
-    return str; 
-  }
-}
-
-function getPostEncryptedPayload(req) {
-  const request = req?.request;
-  if (!request || request.method !== "POST") return null;
-
-  const postData = request.postData;
-  if (!postData) return null;
-  
-  if (Array.isArray(postData.params) && postData.params.length) {
-    const { name, value } = postData.params[0];
-    return { [name]: value };
-  }
-
-  const text = postData.text?.trim();
-  if (text && text.startsWith("{") && text.endsWith("}")) {
+  async function copyText(text) {
     try {
-      const json = JSON.parse(text);
-      const firstKey = Object.keys(json)[0];
-      return { [firstKey]: json[firstKey] };
+      await navigator.clipboard.writeText(text);
+      return;
     } catch {
-      return null;
+      // The clipboard API is blocked inside DevTools panels, so use the older command.
     }
+    const area = element("textarea");
+    area.value = text;
+    area.style.cssText = "position:fixed;opacity:0";
+    document.body.append(area);
+    area.select();
+    const copied = document.execCommand("copy");
+    area.remove();
+    if (!copied) throw new Error("Copy was blocked");
   }
 
-  return null;
-}
+  const api = { copyText, element, getSections, hasContent, parseBody, parseQuery, renderJsonTree, toText };
+  root.Helper = api;
+  if (typeof module !== "undefined") module.exports = api;
+})(globalThis);

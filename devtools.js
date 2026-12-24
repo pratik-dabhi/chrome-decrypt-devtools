@@ -1,8 +1,1 @@
-chrome.devtools.panels.create(
-  "Decrypt",
-  "",
-  "panel.html",
-  () => {
-    console.log("Decrypt DevTools panel created");
-  }
-);
+chrome.devtools.panels.create("Decrypt", "icons/icon-32.png", "panel.html");
